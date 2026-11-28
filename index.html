@@ -64,6 +64,7 @@ input[type=date]{width:150px}
 .item .ctl input[data-k=count]::placeholder{color:var(--accent);opacity:1;font-weight:600}
 .item.off .name,.item.off .meta{color:var(--off)}
 .item.off .ctl{opacity:.45}
+[hidden]{display:none!important}
 /* switch */
 .sw{position:relative;width:46px;height:28px;flex:none}
 .sw input{opacity:0;width:0;height:0;position:absolute}
@@ -145,6 +146,7 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
       <div><span>うち課金で得た氷晶</span><span id="r-pay">-</span></div>
       <div><span>うち日々のタスク（気力代を引いた後）</span><span id="r-task">-</span></div>
       <div><span>うち手入力（その他）</span><span id="r-other">-</span></div>
+      <div id="r-kakin-row" hidden><span>うち記録した予定外の課金</span><span id="r-kakin">-</span></div>
     </div>
     <div class="chart" id="chart"></div>
     <div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--accent)"></i>予定（計算）</span><span><i style="background:var(--chart-target)"></i>目標</span><span><b style="background:var(--good)"></b>実際（記録）</span><span><b style="border:2px solid var(--good)"></b>使った分を戻した値</span></div>
@@ -157,6 +159,8 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
       <label>実際の所持氷晶<input type="number" id="log-have" min="0" inputmode="numeric" placeholder="例 52000"></label>
       <label>使った氷晶（ガチャ等）<input type="number" id="log-used" min="0" inputmode="numeric" placeholder="0"></label>
       <label>気力に使った氷晶<input type="number" id="log-kiryoku" min="0" inputmode="numeric" placeholder="600"></label>
+      <label>課金で増えた氷晶（予定外）<input type="number" id="log-kakin" min="0" inputmode="numeric" placeholder="0"></label>
+      <label>&nbsp;</label>
       <label class="wide">メモ<input type="text" id="log-memo" maxlength="200" placeholder="例 ヘル2回だけ・限定ガチャ10連"></label>
       <label class="wide"><button class="pri" id="log-save" type="button">記録する</button></label>
     </div>
@@ -168,7 +172,7 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
       <button type="button" id="restore-btn">バックアップから戻す</button>
       <input type="file" id="restore-file" accept=".json,application/json" hidden>
     </div>
-    <p class="note">記録はこの端末（ブラウザ）の中にだけ保存されます。ときどき「バックアップを保存」でファイルに残しておくと、機種変更やデータ消去のときも戻せます。「予定差」は、使った氷晶を足し戻したうえで計算の予定と比べた差です。</p>
+    <p class="note">記録はこの端末（ブラウザ）の中にだけ保存されます。ときどき「バックアップを保存」でファイルに残しておくと、機種変更やデータ消去のときも戻せます。「予定差」は、使った氷晶を足し戻したうえで計算の予定と比べた差です。<br>「課金で増えた氷晶（予定外）」には、②の予定に入っていない課金（パックの購入など）でもらった氷晶を入れてください。その日の予定に足され、グラフの予定の線もそこから上がるので、上振れ（予定差のプラス）には数えません。</p>
     <div class="logs" id="log-list"></div>
   </section>
 
@@ -341,7 +345,7 @@ function simulate(){
   const T = S.tasks.map(t => ({...t, f: toNum(t.first || S.start), per: Math.max(1, +t.per|0)}));
   const rows = []; let cum = +S.init || 0, cost = 0, chargeCount = +S.initCharge || 0;
   const passCr = P.map(() => 0), passBuy = P.map(() => 0), taskCr = T.map(() => 0), taskHits = T.map(() => 0);
-  let chargeTimes = 0, chargeCr = 0, chargeBonusTimes = 0, streakCr = 0, streakTimes = 0, otherCr = 0, paid = 0;
+  let chargeTimes = 0, chargeCr = 0, chargeBonusTimes = 0, streakCr = 0, streakTimes = 0, otherCr = 0, paid = 0, kakinCr = 0, kakinTimes = 0;
   const KI = kiryokuIndex(), kOn = KI >= 0 && T[KI].on;
   for (let n = 1; n <= days; n++) {
     const day = start + n - 1;
@@ -393,11 +397,14 @@ function simulate(){
       }
     });
     const oth = +(S.other[toISO(day)] || 0); otherCr += oth;
-    const gain = pCr + cCr + sb + tCr + oth;
+    // 記録した予定外の課金で増えた氷晶は、その日の予定に足す（上振れ扱いにしない）
+    const le = LOG[toISO(day)], kk = le && +le.kakin > 0 ? +le.kakin : 0;
+    if (kk) { kakinCr += kk; kakinTimes++; }
+    const gain = pCr + cCr + sb + tCr + oth + kk;
     cum += gain; cost += spend;
-    rows.push({n, day, passCost, bought, charge, chargeCount, cCr, cyc, paid, sb, tCr, pCr, oth, gain, cum, spend, cost});
+    rows.push({n, day, passCost, bought, charge, chargeCount, cCr, cyc, paid, sb, tCr, pCr, oth, kk, gain, cum, spend, cost});
   }
-  return {rows, days, start, P, T, passCr, passBuy, taskCr, taskHits, chargeTimes, chargeCr, chargeBonusTimes, streakCr, streakTimes, otherCr, cost, final: cum};
+  return {rows, days, start, P, T, passCr, passBuy, taskCr, taskHits, chargeTimes, chargeCr, chargeBonusTimes, streakCr, streakTimes, otherCr, kakinCr, kakinTimes, cost, final: cum};
 }
 window.__simulate = () => simulate();
 
@@ -471,6 +478,7 @@ function render(){
   const taskCr = R.taskCr.reduce((a, b) => a + b, 0);
   $("k-eff").textContent = R.cost ? (payCr / R.cost * 100).toFixed(1) : "0";
   $("r-pay").textContent = fmt(payCr); $("r-task").textContent = fmt(taskCr); $("r-other").textContent = fmt(R.otherCr);
+  $("r-kakin-row").hidden = !R.kakinCr; $("r-kakin").textContent = fmt(R.kakinCr);
   const tgt = +S.target || 0;
   const hit = R.rows.find(r => r.cum >= tgt);
   if (hit) { const [y, m, d] = ymd(hit.day); $("k-reach").textContent = `${m}/${d}`; $("k-reach2").textContent = `${y}年・${hit.n}日目・課金${fmt(hit.cost)}円`; }
@@ -486,6 +494,7 @@ function render(){
   h += line("連続課金ボーナス", R.streakTimes, "", R.streakCr);
   R.T.forEach((t, i) => { h += line(t.name, R.taskHits[i], "", R.taskCr[i]); });
   h += line("その他（手入力）", "", "", R.otherCr);
+  if (R.kakinCr) h += line("予定外の課金（記録）", R.kakinTimes, "", R.kakinCr);
   h += `<tr style="font-weight:700"><td>合計</td><td></td><td>${fmt(R.cost)}円</td><td>${fmt(total)}</td><td></td></tr>`;
   $("breakdown").innerHTML = h;
   // monthly
@@ -602,11 +611,11 @@ function logAnalysis(R){
   const out = []; let cumUsed = 0, prevHave = null;
   Object.keys(LOG).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().forEach(d => {
     const e = LOG[d], n = toNum(d), idx = n - R.start;
-    const have = e.have === "" || e.have == null ? null : +e.have, used = +e.used || 0, kiryoku = e.kiryoku == null || e.kiryoku === "" ? null : +e.kiryoku;
+    const have = e.have === "" || e.have == null ? null : +e.have, used = +e.used || 0, kiryoku = e.kiryoku == null || e.kiryoku === "" ? null : +e.kiryoku, kakin = +e.kakin || 0;
     if (idx >= 0) cumUsed += used;
     const pred = idx >= 0 && idx < R.rows.length ? R.rows[idx].cum : null;
     const back = idx >= 0 ? cumUsed : 0;
-    out.push({d, n, idx, have, used, kiryoku, memo: e.memo || "", pred, cumUsed: back,
+    out.push({d, n, idx, have, used, kiryoku, kakin, memo: e.memo || "", pred, cumUsed: back,
       diff: have != null && pred != null ? have + back - pred : null,
       delta: have != null && prevHave != null ? have - prevHave : null});
     if (have != null) prevHave = have;
@@ -639,6 +648,7 @@ function renderLog(R){
     else if (e.have != null) tags.push("予定差 ―（計算期間外）");
     if (e.used) tags.push(`使った ${fmt(e.used)}`);
     if (e.kiryoku != null) tags.push(`気力 ${fmt(e.kiryoku)}`);
+    if (e.kakin) tags.push(`課金で+${fmt(e.kakin)}`);
     if (e.pred != null) tags.push(`予定 ${fmt(e.pred)}`);
     return `<div class="log"><div class="d">${y}/${m}/${d}（${WD[w]}）</div><div class="h">${e.have != null ? fmt(e.have) : "―"}</div>
       <div class="tags">${tags.map(t => `<span>${t}</span>`).join("")}</div>${e.memo ? `<div class="memo">${esc(e.memo)}</div>` : ""}
@@ -647,16 +657,16 @@ function renderLog(R){
 }
 function fillLogForm(d){
   $("log-date").value = d; const e = LOG[d];
-  $("log-have").value = e && e.have != null ? e.have : ""; $("log-used").value = e && e.used ? e.used : ""; if (!$("log-kiryoku").disabled) $("log-kiryoku").value = e && e.kiryoku != null ? e.kiryoku : ""; $("log-memo").value = e ? e.memo || "" : "";
+  $("log-have").value = e && e.have != null ? e.have : ""; $("log-used").value = e && e.used ? e.used : ""; if (!$("log-kiryoku").disabled) $("log-kiryoku").value = e && e.kiryoku != null ? e.kiryoku : ""; $("log-kakin").value = e && e.kakin ? e.kakin : ""; $("log-memo").value = e ? e.memo || "" : "";
 }
 let msgT = null;
 function flash(t, bad){ const m = $("log-msg"); m.textContent = t; m.style.color = bad ? "var(--warn)" : "var(--good)"; clearTimeout(msgT); msgT = setTimeout(() => m.textContent = "", 4000); }
 $("log-date").addEventListener("change", e => { if (e.target.value) fillLogForm(e.target.value); });
 $("log-save").addEventListener("click", () => {
-  const d = $("log-date").value, hv = $("log-have").value, us = $("log-used").value, kr = $("log-kiryoku").disabled ? "" : $("log-kiryoku").value, memo = $("log-memo").value.trim();
+  const d = $("log-date").value, hv = $("log-have").value, us = $("log-used").value, kr = $("log-kiryoku").disabled ? "" : $("log-kiryoku").value, kk = $("log-kakin").value, memo = $("log-memo").value.trim();
   if (!d) return flash("日付を入れてください", true);
-  if (hv === "" && !us && kr === "" && !memo) return flash("所持氷晶・使った氷晶・気力・メモのどれかを入れてください", true);
-  LOG[d] = {have: hv === "" ? null : +hv, used: us === "" ? 0 : +us, kiryoku: kr === "" ? null : +kr, memo};
+  if (hv === "" && !us && kr === "" && !kk && !memo) return flash("所持氷晶・使った氷晶・気力・課金・メモのどれかを入れてください", true);
+  LOG[d] = {have: hv === "" ? null : +hv, used: us === "" ? 0 : +us, kiryoku: kr === "" ? null : +kr, kakin: kk === "" ? 0 : +kk, memo};
   const ok = saveLog(); render();
   flash(ok ? `${md(toNum(d))} の記録を保存しました` : "この画面では保存できませんでした（ブラウザの設定を確認してください）", !ok);
 });
