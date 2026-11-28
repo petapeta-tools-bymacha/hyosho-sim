@@ -149,7 +149,9 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
       <div id="r-kakin-row" hidden><span>うち記録した予定外の課金</span><span id="r-kakin">-</span></div>
     </div>
     <div class="chart" id="chart"></div>
-    <div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--accent)"></i>予定（計算）</span><span><i style="background:var(--chart-target)"></i>目標</span><span><b style="background:var(--good)"></b>実際（記録）</span><span><b style="border:2px solid var(--good)"></b>使った分を戻した値</span></div>
+    <div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--accent)"></i>予定（計算）</span><span><i style="background:var(--chart-target)"></i>目標</span><span><b style="background:var(--good)"></b>実際（記録）</span></div>
+    <h3 style="font-size:14px;margin:14px 0 0">📒 日々の増減（記録）</h3>
+    <div class="logs" id="log-list" style="max-height:420px;overflow:auto"></div>
   </section>
 
   <section class="card" id="log-card">
@@ -173,7 +175,6 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
       <input type="file" id="restore-file" accept=".json,application/json" hidden>
     </div>
     <p class="note">記録はこの端末（ブラウザ）の中にだけ保存されます。ときどき「バックアップを保存」でファイルに残しておくと、機種変更やデータ消去のときも戻せます。「予定差」は、使った氷晶を足し戻したうえで計算の予定と比べた差です。<br>「課金で増えた氷晶（予定外）」には、②の予定に入っていない課金（パックの購入など）でもらった氷晶と、その金額（円）を入れてください。金額は課金額の合計に足され、800円以上なら連続課金ボーナスの課金日にも数えます。その日の予定に足され、グラフの予定の線もそこから上がるので、上振れ（予定差のプラス）には数えません。</p>
-    <div class="logs" id="log-list"></div>
   </section>
 
   <section class="card">
@@ -527,7 +528,7 @@ function drawChart(R, tgt){
   const W = Math.max(300, Math.min(900, cw)), H = W < 500 ? 220 : 260, L = 44, Rr = 10, T = 14, B = 30;
   const rows = R.rows, n = rows.length;
   const LP = logAnalysis(R).filter(e => e.have != null && e.idx >= 0 && e.idx < n);
-  const lv = LP.flatMap(e => [e.have, e.have + e.cumUsed]);
+  const lv = LP.map(e => e.have);
   const maxV = Math.max(tgt, ...rows.map(r => r.cum), ...lv, 1);
   const minV = Math.min(0, ...rows.map(r => r.cum));
   const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v))); const s = [1, 2, 2.5, 5, 10].find(k => k * p >= v); return s * p; };
@@ -547,7 +548,6 @@ function drawChart(R, tgt){
   if (tgt > 0 && hit >= 0) hp = `<circle cx="${x(hit)}" cy="${y(rows[hit].cum)}" r="4.5" fill="var(--chart-target)"/>`;
   let lp = "";
   LP.forEach(e => {
-    if (e.cumUsed > 0) lp += `<circle cx="${x(e.idx)}" cy="${y(e.have + e.cumUsed)}" r="3.5" fill="var(--card)" stroke="var(--good)" stroke-width="1.8"><title>${md(e.n)} 使った分を戻すと ${fmt(e.have + e.cumUsed)}</title></circle>`;
     lp += `<circle cx="${x(e.idx)}" cy="${y(e.have)}" r="3.8" fill="var(--good)"><title>${md(e.n)} 実際 ${fmt(e.have)}</title></circle>`;
   });
   $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="所持氷晶の推移">${g}<polygon points="${area}" fill="var(--accent)" opacity=".12"/>${tg}<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>${hp}${lp}</svg>`;
@@ -640,7 +640,7 @@ function renderKiryokuNote(){
 function renderLog(R){
   R = R || lastR;
   const list = logAnalysis(R).reverse();
-  if (!list.length) { $("log-list").innerHTML = '<p class="note">まだ記録がありません。上の欄に今日の所持氷晶を入れて「記録する」を押してください。</p>'; return; }
+  if (!list.length) { $("log-list").innerHTML = '<p class="note">まだ記録がありません。下の「実際の記録（日記）」に今日の所持氷晶を入れて「記録する」を押すと、ここに日々の増減が出ます。</p>'; return; }
   $("log-list").innerHTML = list.map(e => {
     const [y, m, d, w] = ymd(e.n);
     const tags = [];
