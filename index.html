@@ -146,6 +146,7 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
       <div><span>うち課金で得た氷晶</span><span id="r-pay">-</span></div>
       <div><span>うち日々のタスク（気力代を引いた後）</span><span id="r-task">-</span></div>
       <div><span>うち手入力（その他）</span><span id="r-other">-</span></div>
+      <div id="r-coupon-row" hidden><span>天使クーポンで払った分</span><span id="r-coupon">-</span></div>
       <div id="r-kakin-row" hidden><span>うち記録した予定外の課金</span><span id="r-kakin">-</span></div>
     </div>
     <div class="chart" id="chart"></div>
@@ -194,7 +195,11 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
         <label class="sw"><input type="checkbox" id="charge-on" checked aria-label="パスを買わない日にチャージする"><span></span></label>
         <div><div class="name">パスを買わない日のチャージ</div><div class="meta" id="charge-meta"></div></div>
       </div>
-      <p class="note">期限が切れた日に次を購入する計算です（購入日＝初回購入日＋有効日数×n）。回数が「ずっと」（空欄）なら更新し続け、数字を入れるとその回数で終わります。買わないパスはスイッチをオフに。一番下のスイッチで、パスを買わない日の800円チャージもオン・オフできます（「全部オン／オフ」ボタンでは変わりません）。</p>
+      <div class="item" id="coupon-item">
+        <label class="sw"><input type="checkbox" id="coupon-count" checked aria-label="クーポンで払ったパスも課金した日に数える"><span></span></label>
+        <div><div class="name">クーポン払いも「課金した日」に数える</div><div class="meta" id="coupon-meta"></div></div>
+      </div>
+      <p class="note">期限が切れた日に次を購入する計算です（購入日＝初回購入日＋有効日数×n）。回数が「ずっと」（空欄）なら更新し続け、数字を入れるとその回数で終わります。買わないパスはスイッチをオフに。下のスイッチで、パスを買わない日の800円チャージもオン・オフできます（「全部オン／オフ」ボタンでは変わりません）。</p>
     </section>
     <section class="card">
       <h2><span class="n">3</span>日々のタスク</h2>
@@ -237,7 +242,9 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
         <li>月パス：購入日に600、購入日を1日目として30日間毎日200。</li>
         <li>ホーム／釣り／輝光バトルパス：有効期間の最終日（完走日）に完走分を付与。</li>
         <li>黄金パス／ギルドパス：氷晶はなし（課金額と連続課金ボーナスの条件にだけ関係）。</li>
-        <li>その日にパスを買わない（800円未満の）日は、800円チャージ（+62）。累計20回ごとに+14,000。②の「パスを買わない日のチャージ」をオフにするとチャージしない計算になり、パスを買わない日は連続課金ボーナスも出ません。</li>
+        <li>その日にパスを買わない（800円未満の）日は、800円チャージ（+62氷晶・天使クーポン500枚）。②の「パスを買わない日のチャージ」をオフにするとチャージしない計算になり、パスを買わない日は連続課金ボーナスも出ません。</li>
+        <li>天使クーポン：パスを買うときに自動で先に使い、足りない分だけ現金で払う計算です（クーポン500枚＝800円分、1,600円のパスは1,000枚）。クーポンで払った分は課金額の合計に入りません。チャージした日のクーポンは次のパス購入から使います。今持っている枚数は詳細設定で入れられます。</li>
+        <li>クーポンで払ったパスを「課金した日」に数えるかどうかは、②のスイッチで選べます（最初はオン＝数える）。</li>
         <li>連続課金ボーナス：800円以上課金した日を1日として数え、7日周期の2日目に600、4日目に1,300。課金しなかった日は進まず、次に課金した日に続きから進みます（途中からの場合は詳細設定で指定）。</li>
         <li>同じ日に複数のパスの更新が重なったら、全部その日に購入。</li>
         <li>黄金パス②・輝光バトルパス②：購入日が①とずれていても、更新日は①に合わせます。②を買った期間の終わり（①と同じ日）に完走分を付与し、次からは①の更新日に一緒に購入します。</li>
@@ -256,9 +263,9 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
 const KEY = "petapeta-hyosho-sim-v1";
 const DEFAULTS = {
   start: null, days: 90, init: 0, target: 100000,
-  initCharge: 0, cycleOffset: 1, chargeOn: true,
-  ver: 3,
-  charge: {price: 800, gain: 62, every: 20, bonus: 14000},
+  initCoupon: 0, couponCount: true, cycleOffset: 1, chargeOn: true,
+  ver: 4,
+  charge: {price: 800, gain: 62, coupon: 500, couponYen: 1.6},
   minSpend: 800, streak: [0, 600, 0, 1300, 0, 0, 0],
   passes: [
     {name:"月パス①", dur:30, price:800, buy:600, daily:200, comp:0},
@@ -315,7 +322,7 @@ function load(){
   S = clone(DEFAULTS);
   S.start = todayISO();
   if (saved && typeof saved === "object") {
-    for (const k of ["start","days","init","target","initCharge","cycleOffset","minSpend","chargeOn"]) if (saved[k] != null) S[k] = saved[k];
+    for (const k of ["start","days","init","target","initCoupon","couponCount","cycleOffset","minSpend","chargeOn"]) if (saved[k] != null) S[k] = saved[k];
     if (saved.charge) Object.assign(S.charge, saved.charge);
     if (Array.isArray(saved.streak) && saved.streak.length === 7) S.streak = saved.streak;
     if (Array.isArray(saved.passes)) saved.passes.forEach((p,i) => { if (S.passes[i]) Object.assign(S.passes[i], p); });
@@ -325,7 +332,9 @@ function load(){
     if (!(saved.ver >= 2)) S.passes.forEach(p => { if (p.name.indexOf("月パス") === 0 && +p.daily === 400) p.daily = 200; });
     // v3: 神の試練の報酬を1200→1500に訂正（前の初期値のままの人だけ直す）
     if (!(saved.ver >= 3)) S.tasks.forEach(t => { if (t.name === "神の試練" && +t.amt === 1200) t.amt = 1500; });
-    S.ver = 3;
+    // v4: チャージ20回ごとの氷晶ボーナスを廃止（天使クーポンに変更）
+    delete S.charge.every; delete S.charge.bonus;
+    S.ver = 4;
   }
 }
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
@@ -346,9 +355,9 @@ function simulate(){
     }
   });
   const T = S.tasks.map(t => ({...t, f: toNum(t.first || S.start), per: Math.max(1, +t.per|0)}));
-  const rows = []; let cum = +S.init || 0, cost = 0, chargeCount = +S.initCharge || 0;
+  const rows = []; let cum = +S.init || 0, cost = 0, coupon = Math.max(0, +S.initCoupon || 0);
   const passCr = P.map(() => 0), passBuy = P.map(() => 0), taskCr = T.map(() => 0), taskHits = T.map(() => 0);
-  let chargeTimes = 0, chargeCr = 0, chargeBonusTimes = 0, streakCr = 0, streakTimes = 0, otherCr = 0, paid = 0, kakinCr = 0, kakinTimes = 0, kakinYen = 0;
+  let chargeTimes = 0, chargeCr = 0, couponGot = 0, couponUsed = 0, couponSaved = 0, streakCr = 0, streakTimes = 0, otherCr = 0, paid = 0, kakinCr = 0, kakinTimes = 0, kakinYen = 0;
   const KI = kiryokuIndex(), kOn = KI >= 0 && T[KI].on;
   for (let n = 1; n <= days; n++) {
     const day = start + n - 1;
@@ -370,19 +379,25 @@ function simulate(){
       if (b) { passCost += +p.price; passBuy[i]++; bought.push(p.name); }
       passCr[i] += c; pCr += c;
     });
+    // パスの代金は、持っている天使クーポンを先に使い、足りない分だけ現金で払う
+    const rate = +S.charge.couponYen > 0 ? +S.charge.couponYen : 0;
+    const cUse = rate ? Math.min(coupon, Math.ceil(passCost / rate - 1e-9)) : 0;
+    const passCash = Math.max(0, Math.round(passCost - cUse * rate)), cYen = passCost - passCash;
+    coupon -= cUse; couponUsed += cUse; couponSaved += cYen;
+    // 課金した日の判定に使うパスの金額（クーポン払いを数えるかどうか）
+    const passBase = S.couponCount !== false ? passCost : passCash;
     let charge = 0, cCr = 0;
-    if (S.chargeOn !== false && passCost < +S.minSpend) {
-      charge = 1; chargeCount++; chargeTimes++;
-      cCr = +S.charge.gain;
-      if (mod(chargeCount, Math.max(1, +S.charge.every|0)) === 0) { cCr += +S.charge.bonus; chargeBonusTimes++; }
-      chargeCr += cCr;
+    if (S.chargeOn !== false && passBase < +S.minSpend) {
+      charge = 1; chargeTimes++;
+      cCr = +S.charge.gain; chargeCr += cCr;
+      const got = Math.max(0, +S.charge.coupon || 0); coupon += got; couponGot += got;  // 使えるのは次のパス購入から
     }
     const le = LOG[toISO(day)], kk = le && +le.kakin > 0 ? +le.kakin : 0, ky = le && +le.yen > 0 ? +le.yen : 0;
     kakinYen += ky;
-    const spend = passCost + charge * (+S.charge.price) + ky;
+    const spend = passCash + charge * (+S.charge.price) + ky;
     // 連続課金ボーナスは「課金した日数」で進む（課金しない日は止まる）
     let cyc = 0, sb = 0;
-    if (spend >= +S.minSpend) { cyc = mod(paid + (+S.cycleOffset || 1) - 1, 7) + 1; paid++; sb = +S.streak[cyc - 1] || 0; }
+    if (passBase + charge * (+S.charge.price) + ky >= +S.minSpend) { cyc = mod(paid + (+S.cycleOffset || 1) - 1, 7) + 1; paid++; sb = +S.streak[cyc - 1] || 0; }
     if (sb > 0) streakTimes++;
     streakCr += sb;
     const [y, m, dd] = ymd(day);
@@ -406,9 +421,9 @@ function simulate(){
     if (kk || ky) { kakinCr += kk; kakinTimes++; }
     const gain = pCr + cCr + sb + tCr + oth + kk;
     cum += gain; cost += spend;
-    rows.push({n, day, passCost, bought, charge, chargeCount, cCr, cyc, paid, sb, tCr, pCr, oth, kk, gain, cum, spend, cost});
+    rows.push({n, day, passCost, bought, charge, coupon, cUse, cYen, cCr, cyc, paid, sb, tCr, pCr, oth, kk, gain, cum, spend, cost});
   }
-  return {rows, days, start, P, T, passCr, passBuy, taskCr, taskHits, chargeTimes, chargeCr, chargeBonusTimes, streakCr, streakTimes, otherCr, kakinCr, kakinTimes, kakinYen, cost, final: cum};
+  return {rows, days, start, P, T, passCr, passBuy, taskCr, taskHits, chargeTimes, chargeCr, coupon, couponGot, couponUsed, couponSaved, streakCr, streakTimes, otherCr, kakinCr, kakinTimes, kakinYen, cost, final: cum};
 }
 window.__simulate = () => simulate();
 
@@ -453,10 +468,10 @@ function buildLists(){
     at.appendChild(r);
   });
   const ao = $("adv-other");
-  const f = (lab, path, val) => `<label class="f">${lab}<input type="number" data-o="${path}" value="${val}" inputmode="numeric"></label>`;
+  const f = (lab, path, val) => `<label class="f">${lab}<input type="number" step="any" data-o="${path}" value="${val}" inputmode="decimal"></label>`;
   ao.innerHTML = f("チャージ金額（円）", "charge.price", S.charge.price) + f("チャージ1回の氷晶", "charge.gain", S.charge.gain) +
-    f("回数ボーナスの間隔（回）", "charge.every", S.charge.every) + f("回数ボーナスの氷晶", "charge.bonus", S.charge.bonus) +
-    f("開始時点のチャージ累計回数", "initCharge", S.initCharge) + f("開始日以降、最初に課金する日は連続課金ボーナスの何日目か（1〜7）", "cycleOffset", S.cycleOffset) +
+    f("チャージ1回でもらえる天使クーポン（枚）", "charge.coupon", S.charge.coupon) + f("クーポン1枚で払える金額（円）", "charge.couponYen", S.charge.couponYen) +
+    f("開始時点で持っている天使クーポン（枚）", "initCoupon", S.initCoupon) + f("開始日以降、最初に課金する日は連続課金ボーナスの何日目か（1〜7）", "cycleOffset", S.cycleOffset) +
     f("ボーナスの最低課金額（円）", "minSpend", S.minSpend) +
     S.streak.map((v, i) => f(`連続課金 ${i + 1}日目の氷晶`, "streak." + i, v)).join("");
 }
@@ -466,8 +481,13 @@ function syncCharge(){
   const on = S.chargeOn !== false;
   $("charge-on").checked = on; $("charge-item").classList.toggle("off", !on);
   $("charge-meta").textContent = on
-    ? `${fmt(S.charge.price)}円で+${fmt(S.charge.gain)}・${S.charge.every}回ごとに+${fmt(S.charge.bonus)}`
+    ? `${fmt(S.charge.price)}円で+${fmt(S.charge.gain)}・天使クーポン${fmt(S.charge.coupon)}枚（次のパス購入に使う）`
     : `チャージしない（パスを買わない日は課金0円・連続課金ボーナスも出ません）`;
+  const cc = S.couponCount !== false;
+  $("coupon-count").checked = cc; $("coupon-item").classList.toggle("off", !cc);
+  $("coupon-meta").textContent = cc
+    ? `クーポンで払った日も連続課金ボーナスが進む`
+    : `現金が${fmt(S.minSpend)}円未満の日は進まない（チャージがオンならチャージして進める）`;
 }
 
 // ---- render ----
@@ -483,6 +503,8 @@ function render(){
   $("k-eff").textContent = R.cost ? ((payCr + R.kakinCr) / R.cost * 100).toFixed(1) : "0";
   $("r-pay").textContent = fmt(payCr); $("r-task").textContent = fmt(taskCr); $("r-other").textContent = fmt(R.otherCr);
   $("r-kakin-row").hidden = !R.kakinCr && !R.kakinYen; $("r-kakin").textContent = fmt(R.kakinCr) + (R.kakinYen ? `（${fmt(R.kakinYen)}円）` : "");
+  $("r-coupon-row").hidden = !R.couponGot && !R.couponUsed && !R.coupon;
+  $("r-coupon").textContent = `${fmt(R.couponSaved)}円（${fmt(R.couponUsed)}枚・残り${fmt(R.coupon)}枚）`;
   const tgt = +S.target || 0;
   const hit = R.rows.find(r => r.cum >= tgt);
   if (hit) { const [y, m, d] = ymd(hit.day); $("k-reach").textContent = `${m}/${d}`; $("k-reach2").textContent = `${y}年・${hit.n}日目・課金${fmt(hit.cost)}円`; }
@@ -494,7 +516,7 @@ function render(){
   const line = (name, cnt, yen, cr, sub) => `<tr${sub ? ' style="color:var(--sub)"' : ""}><td>${esc(name)}</td><td>${cnt === "" ? "" : fmt(cnt)}</td><td>${yen === "" ? "" : fmt(yen) + "円"}</td><td class="${cr < 0 ? "neg" : ""}">${fmt(cr)}</td><td>${sub || !total ? "" : (cr / total * 100).toFixed(1) + "%"}</td></tr>`;
   R.P.forEach((p, i) => { h += line(p.name, R.passBuy[i], R.passBuy[i] * p.price, R.passCr[i]); });
   h += line("チャージ", R.chargeTimes, R.chargeTimes * S.charge.price, R.chargeCr);
-  h += line("　うち回数ボーナス", R.chargeBonusTimes, "", R.chargeBonusTimes * S.charge.bonus, true);
+  if (R.couponSaved) h += line("天使クーポンで払った分", "", -R.couponSaved, 0, true);
   h += line("連続課金ボーナス", R.streakTimes, "", R.streakCr);
   R.T.forEach((t, i) => { h += line(t.name, R.taskHits[i], "", R.taskCr[i]); });
   h += line("その他（手入力）", "", "", R.otherCr);
@@ -518,8 +540,8 @@ function renderDaily(R){
   let dh = "<tr><th>日付</th><th>購入</th><th>チャージ</th><th>連続B</th><th>パス</th><th>タスク</th><th>その他</th><th>当日</th><th>累計</th><th>課金</th></tr>";
   R.rows.forEach(r => {
     const [, m, d, w] = ymd(r.day);
-    const ch = r.charge ? (r.cCr > S.charge.gain ? `★${r.chargeCount}回目` : `${r.chargeCount}回目`) : "";
-    dh += `<tr><td>${m}/${d}(${WD[w]})</td><td style="text-align:left;white-space:normal;min-width:90px;font-size:11px">${esc(r.bought.join("・"))}</td><td>${ch}</td><td>${r.sb ? fmt(r.sb) : ""}</td><td>${fmt(r.pCr)}</td><td class="${r.tCr < 0 ? "neg" : ""}">${fmt(r.tCr)}</td>` +
+    const ch = r.charge ? "○" : "";
+    dh += `<tr><td>${m}/${d}(${WD[w]})</td><td style="text-align:left;white-space:normal;min-width:90px;font-size:11px">${esc(r.bought.join("・"))}${r.cUse ? `（クーポン${fmt(r.cUse)}枚）` : ""}</td><td>${ch}</td><td>${r.sb ? fmt(r.sb) : ""}</td><td>${fmt(r.pCr)}</td><td class="${r.tCr < 0 ? "neg" : ""}">${fmt(r.tCr)}</td>` +
       `<td><input type="number" data-other="${toISO(r.day)}" value="${S.other[toISO(r.day)] || ""}" style="width:70px;padding:2px 4px" inputmode="numeric"></td><td>${fmt(r.gain)}</td><td><b>${fmt(r.cum)}</b></td><td>${fmt(r.spend)}</td></tr>`;
   });
   $("daily").innerHTML = dh;
@@ -560,6 +582,7 @@ let timer = null;
 const schedule = () => { clearTimeout(timer); timer = setTimeout(() => { save(); render(); }, 120); };
 document.addEventListener("input", e => {
   const t = e.target;
+  if (t.id === "coupon-count") { S.couponCount = t.checked; syncCharge(); schedule(); return; }
   if (t.id === "charge-on") { S.chargeOn = t.checked; syncCharge(); schedule(); return; }
   if (t.id && ["start","days","init","target"].includes(t.id)) {
     if (t.id === "start") { if (!t.value) return; S.start = t.value; buildLists(); }
@@ -687,7 +710,7 @@ $("log-rebase").addEventListener("click", () => {
   S.tasks.forEach(t => { if (!t.first) t.first = oldStart; });
   const R0 = simulate(), lastRow = R0.rows[toNum(last) - R0.start];
   if (lastRow) {
-    S.initCharge = mod(lastRow.chargeCount, Math.max(1, +S.charge.every | 0));
+    S.initCoupon = lastRow.coupon;
     S.cycleOffset = mod((+S.cycleOffset || 1) - 1 + lastRow.paid, 7) + 1;
   }
   S.start = newStart; S.init = +LOG[last].have; save(); buildBasics(); buildLists(); render();
