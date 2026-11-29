@@ -257,7 +257,7 @@ const KEY = "petapeta-hyosho-sim-v1";
 const DEFAULTS = {
   start: null, days: 90, init: 0, target: 100000,
   initCharge: 0, cycleOffset: 1, chargeOn: true,
-  ver: 2,
+  ver: 3,
   charge: {price: 800, gain: 62, every: 20, bonus: 14000},
   minSpend: 800, streak: [0, 600, 0, 1300, 0, 0, 0],
   passes: [
@@ -277,7 +277,7 @@ const DEFAULTS = {
     {name:"バトロワ", amt:540, times:1, per:1, unit:"日", keys:600},
     {name:"ギフトコード", amt:100, times:1, per:7, unit:"日"},
     {name:"天空対決", amt:700, times:1, per:14, unit:"日"},
-    {name:"神の試練", amt:1200, times:1, per:14, unit:"日"},
+    {name:"神の試練", amt:1500, times:1, per:14, unit:"日"},
     {name:"デイリータスク", amt:70, times:1, per:1, unit:"日"},
     {name:"デイリーギルドタスク", amt:25, times:1, per:1, unit:"日"},
     {name:"日間セールパック", amt:100, times:1, per:1, unit:"日"},
@@ -323,7 +323,9 @@ function load(){
     if (saved.other && typeof saved.other === "object") S.other = saved.other;
     // v2: 月パスの毎日分を400→200に訂正（前の初期値のままの人だけ直す）
     if (!(saved.ver >= 2)) S.passes.forEach(p => { if (p.name.indexOf("月パス") === 0 && +p.daily === 400) p.daily = 200; });
-    S.ver = 2;
+    // v3: 神の試練の報酬を1200→1500に訂正（前の初期値のままの人だけ直す）
+    if (!(saved.ver >= 3)) S.tasks.forEach(t => { if (t.name === "神の試練" && +t.amt === 1200) t.amt = 1500; });
+    S.ver = 3;
   }
 }
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
