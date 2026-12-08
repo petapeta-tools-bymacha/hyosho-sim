@@ -119,6 +119,29 @@ details .in{padding-bottom:14px}
   .adv-row.h>span:first-child{display:none}
   .adv-row.h{border-bottom:none}
 }
+.cal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.cal-head b{font-size:15px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.cal .cw{text-align:center;font-size:11px;color:var(--sub);padding-bottom:2px}
+.cal .sun{color:var(--warn)} .cal .sat{color:var(--accent)}
+.cal .cd{border:1px solid var(--line);border-radius:6px;padding:3px 3px 4px;min-height:62px;font-variant-numeric:tabular-nums;cursor:pointer;background:var(--card);overflow:hidden;text-align:right;line-height:1.35}
+.cal .cd.empty{border:none;cursor:default;background:none}
+.cal .cd.out{opacity:.4;cursor:default}
+.cal .cd.today{border:2px solid var(--accent)}
+.cal .cd.sel{background:var(--accent-soft)}
+.cal .dn{font-size:11px;font-weight:700;text-align:left}
+.cal .ci{font-size:10.5px;color:var(--accent);white-space:nowrap}
+.cal .co{font-size:10.5px;color:var(--warn);white-space:nowrap}
+.cal .cb{font-size:10px;color:var(--sub);white-space:nowrap}
+.cal .cb.real{color:var(--good);font-weight:700}
+.cal-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.cal-sum div{background:var(--accent-soft);border-radius:8px;padding:6px 8px;font-size:11px;color:var(--sub)}
+.cal-sum b{display:block;font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+.cal-detail{margin-top:10px;font-size:12.5px}
+.cal-detail table{width:100%;border-collapse:collapse}
+.cal-detail td{padding:3px 4px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.cal-detail td:last-child{text-align:right}
+@media(max-width:560px){.cal .ci,.cal .co{font-size:9.5px}.cal .cb{font-size:9px}.cal .cd{min-height:56px;padding:2px}.cal-sum{grid-template-columns:repeat(2,1fr)}}
 footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 </style>
@@ -153,6 +176,15 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
     <div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--accent)"></i>予定（計算）</span><span><i style="background:var(--chart-target)"></i>目標</span><span><b style="background:var(--good)"></b>実際（記録）</span></div>
     <h3 style="font-size:14px;margin:14px 0 0">📒 日々の増減（記録）</h3>
     <div class="logs" id="log-list" style="max-height:420px;overflow:auto"></div>
+  </section>
+
+  <section class="card" id="cal-card">
+    <h2>🗓 収支カレンダー</h2>
+    <div class="cal-head"><button type="button" id="cal-prev" aria-label="前の月">◀</button><b id="cal-title"></b><button type="button" id="cal-next" aria-label="次の月">▶</button></div>
+    <div class="cal" id="cal-grid"></div>
+    <div class="cal-sum" id="cal-sum"></div>
+    <div class="cal-detail" id="cal-detail"></div>
+    <p class="note"><span style="color:var(--accent)">＋青＝収入</span>（その日にもらう氷晶）、<span style="color:var(--warn)">−赤＝支出</span>（気力に使った氷晶＋記録した「使った氷晶」）、下の数字＝その日の終わりの残高です。<span style="color:var(--good);font-weight:700">緑の残高</span>は記録した実際の所持数、それ以外は予定から記録の支出を引いた数です。日付を押すと内訳が出ます。</p>
   </section>
 
   <section class="card" id="log-card">
@@ -401,7 +433,7 @@ function simulate(){
     if (sb > 0) streakTimes++;
     streakCr += sb;
     const [y, m, dd] = ymd(day);
-    let tCr = 0;
+    let tCr = 0, tNeg = 0;
     T.forEach((t, i) => {
       if (!t.on || day < t.f) return;
       let hit;
@@ -413,7 +445,7 @@ function simulate(){
         let v = (+t.amt) * (+t.times);
         // 記録のある日は、実際に気力に使った氷晶で置きかえる
         if (i === KI && kOn) { const e = LOG[toISO(day)]; if (e && e.kiryoku != null && e.kiryoku !== "") v = -(+e.kiryoku); }
-        taskCr[i] += v; taskHits[i]++; tCr += v;
+        taskCr[i] += v; taskHits[i]++; tCr += v; if (v < 0) tNeg += v;
       }
     });
     const oth = +(S.other[toISO(day)] || 0); otherCr += oth;
@@ -421,7 +453,7 @@ function simulate(){
     if (kk || ky) { kakinCr += kk; kakinTimes++; }
     const gain = pCr + cCr + sb + tCr + oth + kk;
     cum += gain; cost += spend;
-    rows.push({n, day, passCost, bought, charge, coupon, cUse, cYen, cCr, cyc, paid, sb, tCr, pCr, oth, kk, gain, cum, spend, cost});
+    rows.push({n, day, tNeg, passCost, bought, charge, coupon, cUse, cYen, cCr, cyc, paid, sb, tCr, pCr, oth, kk, gain, cum, spend, cost});
   }
   return {rows, days, start, P, T, passCr, passBuy, taskCr, taskHits, chargeTimes, chargeCr, coupon, couponGot, couponUsed, couponSaved, streakCr, streakTimes, otherCr, kakinCr, kakinTimes, kakinYen, cost, final: cum};
 }
@@ -532,6 +564,7 @@ function render(){
   if (document.querySelector("details[data-daily-open]")) renderDaily(R);
   lastR = R;
   renderLog(R);
+  renderCal(R);
   renderKiryokuNote();
 }
 let lastR = null;
@@ -649,6 +682,71 @@ function logAnalysis(R){
   return out;
 }
 const sign = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + fmt(Math.abs(v));
+// ---- 収支カレンダー ----
+let calMonth = null, calSel = null;
+const cf = v => { const a = Math.abs(v); return a >= 100000 ? (Math.round(a / 1000) / 10) + "万" : fmt(a); };
+function calData(R){
+  // 日ごとの収入・支出・残高（記録した「使った氷晶」も支出に入れる）
+  const out = new Map(); let usedCum = 0;
+  R.rows.forEach(r => {
+    const iso = toISO(r.day), e = LOG[iso], used = e ? (+e.used || 0) : 0;
+    usedCum += used;
+    const othNeg = r.oth < 0 ? r.oth : 0;
+    const expense = -r.tNeg - othNeg + used, income = r.gain - r.tNeg - othNeg;
+    const real = e && e.have !== "" && e.have != null ? +e.have : null;
+    out.set(r.day, {r, used, income, expense, bal: real != null ? real : r.cum - usedCum, real, e});
+  });
+  return out;
+}
+function renderCal(R){
+  R = R || lastR; if (!R) return;
+  const D = calData(R), end = R.start + R.days - 1;
+  const mk = n => { const [y, m] = ymd(n); return y * 12 + m - 1; };
+  const mlo = mk(R.start), mhi = mk(end);
+  if (calMonth == null || calMonth < mlo || calMonth > mhi) calMonth = Math.min(mhi, Math.max(mlo, mk(toNum(todayISO()))));
+  const y = Math.floor(calMonth / 12), m = calMonth % 12;
+  const first = Math.round(Date.UTC(y, m, 1) / DAY), dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), wd = new Date(first * DAY).getUTCDay();
+  $("cal-title").textContent = `${y}年${m + 1}月`;
+  $("cal-prev").disabled = calMonth <= mlo; $("cal-next").disabled = calMonth >= mhi;
+  const today = toNum(todayISO());
+  let h = WD.split("").map((w, i) => `<div class="cw${i === 0 ? " sun" : i === 6 ? " sat" : ""}">${w}</div>`).join("");
+  for (let i = 0; i < wd; i++) h += '<div class="cd empty"></div>';
+  const narrow = window.matchMedia && matchMedia("(max-width:560px)").matches;
+  const cs = v => narrow && Math.abs(v) >= 10000 ? (Math.round(Math.abs(v) / 1000) / 10) + "万" : cf(v);
+  let inc = 0, exp = 0, lastBal = null, lastReal = false;
+  for (let d = 1; d <= dim; d++) {
+    const n = first + d - 1, c = D.get(n);
+    const cls = "cd" + (c ? "" : " out") + (n === today ? " today" : "") + (c && n === calSel ? " sel" : "");
+    let s = `<div class="dn">${d}</div>`;
+    if (c) {
+      inc += c.income; exp += c.expense; lastBal = c.bal; lastReal = c.real != null;
+      if (c.income) s += `<div class="ci">+${cs(c.income)}</div>`;
+      if (c.expense) s += `<div class="co">−${cs(c.expense)}</div>`;
+      s += `<div class="cb${c.real != null ? " real" : ""}">${cf(c.bal)}</div>`;
+    }
+    h += `<div class="${cls}"${c ? ` data-n="${n}"` : ""}>${s}</div>`;
+  }
+  $("cal-grid").innerHTML = h;
+  $("cal-sum").innerHTML = `<div>収入<b style="color:var(--accent)">+${fmt(inc)}</b></div><div>支出<b style="color:var(--warn)">−${fmt(exp)}</b></div>` +
+    `<div>収支<b>${sign(inc - exp)}</b></div><div>月末の残高<b${lastReal ? ' style="color:var(--good)"' : ""}>${lastBal == null ? "-" : fmt(lastBal)}</b></div>`;
+  const c = calSel != null ? D.get(calSel) : null;
+  if (!c) { $("cal-detail").innerHTML = ""; return; }
+  const r = c.r, [, mm, dd, w] = ymd(r.day), tPos = r.tCr - r.tNeg;
+  const row = (k, v, cls) => v ? `<tr><td>${k}</td><td${cls ? ` style="color:var(--${cls})"` : ""}>${sign(v)}</td></tr>` : "";
+  let t = `<b>${mm}/${dd}（${WD[w]}）の内訳</b><table>`;
+  t += row("パス" + (r.bought.length ? "（購入：" + esc(r.bought.join("・")) + "）" : ""), r.pCr, "accent");
+  t += row("チャージ", r.cCr, "accent") + row("連続課金ボーナス", r.sb, "accent") + row("日々のタスク", tPos, "accent");
+  t += row("その他（手入力）", r.oth, r.oth < 0 ? "warn" : "accent") + row("予定外の課金（記録）", r.kk, "accent");
+  t += row("気力", r.tNeg, "warn") + row("使った氷晶（記録）", -c.used, "warn");
+  t += `<tr><td><b>収支</b></td><td><b>${sign(c.income - c.expense)}</b></td></tr>`;
+  t += `<tr><td>${c.real != null ? "残高（記録した実際の所持）" : "残高（予定）"}</td><td><b>${fmt(c.bal)}</b></td></tr>`;
+  if (r.spend) t += `<tr><td>この日の課金</td><td>${fmt(r.spend)}円${r.cUse ? `（ほかにクーポン${fmt(r.cUse)}枚）` : ""}</td></tr>`;
+  if (c.e && c.e.memo) t += `<tr><td colspan="2">📝 ${esc(c.e.memo)}</td></tr>`;
+  $("cal-detail").innerHTML = t + "</table>";
+}
+$("cal-prev").addEventListener("click", () => { calMonth--; calSel = null; renderCal(); });
+$("cal-next").addEventListener("click", () => { calMonth++; calSel = null; renderCal(); });
+$("cal-grid").addEventListener("click", e => { const c = e.target.closest("[data-n]"); if (!c) return; const n = +c.dataset.n; calSel = calSel === n ? null : n; renderCal(); });
 function renderKiryokuNote(){
   const k = S.tasks.find(t => t.name.indexOf("気力") >= 0);
   const el = $("kiryoku-note"); if (!el) return;
@@ -744,7 +842,7 @@ $("log-date").value = todayISO();
 load(); buildBasics(); buildLists(); render();
 let rz = null;
 let lastW = 0;
-const redraw = () => { const w = $("chart").clientWidth; if (w && w !== lastW && lastR) { lastW = w; drawChart(lastR, +S.target || 0); } };
+const redraw = () => { const w = $("chart").clientWidth; if (w && w !== lastW && lastR) { lastW = w; drawChart(lastR, +S.target || 0); renderCal(); } };
 window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(redraw, 150); });
 if (window.ResizeObserver) new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(redraw, 100); }).observe($("chart"));
 })();
