@@ -173,7 +173,7 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
       <div id="r-kakin-row" hidden><span>うち記録した予定外の課金</span><span id="r-kakin">-</span></div>
     </div>
     <div class="chart" id="chart"></div>
-    <div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--accent)"></i>予定（計算）</span><span><i style="background:var(--chart-target)"></i>目標</span><span><b style="background:var(--good)"></b>実際（記録）</span></div>
+    <div class="legend" style="flex-wrap:wrap"><span><i style="background:var(--accent)"></i>予定（最新の手持ちから計算）</span><span id="lg-plan" hidden><i style="background:repeating-linear-gradient(90deg,var(--off) 0 4px,transparent 4px 7px)"></i>当初の予定</span><span><i style="background:var(--chart-target)"></i>目標</span><span><b style="background:var(--good)"></b>実際（記録）</span></div>
     <h3 style="font-size:14px;margin:14px 0 0">📒 日々の増減（記録）</h3>
     <div class="logs" id="log-list" style="max-height:420px;overflow:auto"></div>
   </section>
@@ -184,7 +184,7 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
     <div class="cal" id="cal-grid"></div>
     <div class="cal-sum" id="cal-sum"></div>
     <div class="cal-detail" id="cal-detail"></div>
-    <p class="note"><span style="color:var(--accent)">＋青＝収入</span>（その日にもらう氷晶）、<span style="color:var(--warn)">−赤＝支出</span>（気力に使った氷晶＋記録した「使った氷晶」）、下の数字＝その日の終わりの残高です。<span style="color:var(--good);font-weight:700">緑の残高</span>は記録した実際の所持数、それ以外は予定から記録の支出を引いた数です。日付を押すと内訳が出ます。</p>
+    <p class="note"><span style="color:var(--accent)">＋青＝収入</span>（その日にもらう氷晶）、<span style="color:var(--warn)">−赤＝支出</span>（気力に使った氷晶＋記録した「使った氷晶」）、下の数字＝その日の終わりの残高です。<span style="color:var(--good);font-weight:700">緑の残高</span>は記録した実際の所持数、それ以外は予定の残高で、最新の記録より後の日はその日の実際の所持から計算し直した数です。日付を押すと内訳が出ます。</p>
   </section>
 
   <section class="card" id="log-card">
@@ -522,12 +522,30 @@ function syncCharge(){
     : `現金が${fmt(S.minSpend)}円未満の日は進まない（チャージがオンならチャージして進める）`;
 }
 
+// ---- 最新の手持ちから先の予定を計算し直す ----
+// 記録した最新の所持氷晶（その日の終わり）を起点に、翌日以降は予定の増減をそのまま積み上げる。
+// 増減（パス・チャージ・タスク等）は所持数に左右されないので、差をずらすだけで計算し直しと同じになる
+function forecast(R){
+  const n = R.rows.length, fc = new Array(n); let base = null, usedCum = 0;
+  for (let i = 0; i < n; i++) { const e = LOG[toISO(R.rows[i].day)]; if (e && e.have !== "" && e.have != null) base = i; }
+  let off = 0, usedAtBase = 0;
+  R.rows.forEach((r, i) => {
+    const e = LOG[toISO(r.day)]; usedCum += e ? (+e.used || 0) : 0;
+    const real = e && e.have !== "" && e.have != null ? +e.have : null;
+    if (base == null || i < base) fc[i] = real != null ? real : r.cum - usedCum;
+    else if (i === base) { fc[i] = real; off = real - r.cum; usedAtBase = usedCum; }
+    else fc[i] = r.cum + off - (usedCum - usedAtBase);
+  });
+  R.fc = fc; R.base = base; R.fcFinal = fc[n - 1];
+  return R;
+}
+
 // ---- render ----
 function render(){
-  const R = simulate();
+  const R = forecast(simulate());
   const end = R.start + R.days - 1;
-  $("k-final").textContent = fmt(R.final);
-  $("k-period").textContent = `${md(R.start)}〜${md(end)}（${R.days}日）`;
+  $("k-final").textContent = fmt(R.fcFinal);
+  $("k-period").textContent = `${md(R.start)}〜${md(end)}（${R.days}日）` + (R.base != null && R.base < R.days - 1 ? `・${md(R.rows[R.base].day)}の手持ち${fmt(R.fc[R.base])}から` : "");
   $("k-cost").textContent = fmt(R.cost) + "円";
   $("k-perday").textContent = "1日あたり " + fmt(R.cost / R.days) + "円";
   const payCr = R.passCr.reduce((a, b) => a + b, 0) + R.chargeCr + R.streakCr;
@@ -538,7 +556,7 @@ function render(){
   $("r-coupon-row").hidden = !R.couponGot && !R.couponUsed && !R.coupon;
   $("r-coupon").textContent = `${fmt(R.couponSaved)}円（${fmt(R.couponUsed)}枚・残り${fmt(R.coupon)}枚）`;
   const tgt = +S.target || 0;
-  const hit = R.rows.find(r => r.cum >= tgt);
+  const hi = R.fc.findIndex(v => v >= tgt), hit = hi >= 0 ? R.rows[hi] : null;
   if (hit) { const [y, m, d] = ymd(hit.day); $("k-reach").textContent = `${m}/${d}`; $("k-reach2").textContent = `${y}年・${hit.n}日目・課金${fmt(hit.cost)}円`; }
   else { $("k-reach").textContent = "未達"; $("k-reach2").textContent = "期間内に届きません"; }
   drawChart(R, tgt);
@@ -557,7 +575,7 @@ function render(){
   $("breakdown").innerHTML = h;
   // monthly
   const mons = new Map();
-  R.rows.forEach(r => { const [y, m] = ymd(r.day); const key = y + "年" + m + "月"; const o = mons.get(key) || {g: 0, c: 0, end: 0}; o.g += r.gain; o.c += r.spend; o.end = r.cum; mons.set(key, o); });
+  R.rows.forEach(r => { const [y, m] = ymd(r.day); const key = y + "年" + m + "月"; const o = mons.get(key) || {g: 0, c: 0, end: 0}; o.g += r.gain; o.c += r.spend; o.end = R.fc[r.n - 1]; mons.set(key, o); });
   let mh = "<tr><th>月</th><th>獲得氷晶</th><th>課金額</th><th>月末の所持</th></tr>";
   mons.forEach((o, k) => { mh += `<tr><td>${k}</td><td>${fmt(o.g)}</td><td>${fmt(o.c)}円</td><td>${fmt(o.end)}</td></tr>`; });
   $("monthly").innerHTML = mh;
@@ -586,8 +604,9 @@ function drawChart(R, tgt){
   const rows = R.rows, n = rows.length;
   const LP = logAnalysis(R).filter(e => e.have != null && e.idx >= 0 && e.idx < n);
   const lv = LP.map(e => e.have);
-  const maxV = Math.max(tgt, ...rows.map(r => r.cum), ...lv, 1);
-  const minV = Math.min(0, ...rows.map(r => r.cum));
+  const fc = R.fc, showPlan = R.base != null;
+  const maxV = Math.max(tgt, ...fc, ...(showPlan ? rows.map(r => r.cum) : []), ...lv, 1);
+  const minV = Math.min(0, ...fc, ...(showPlan ? rows.map(r => r.cum) : []));
   const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v))); const s = [1, 2, 2.5, 5, 10].find(k => k * p >= v); return s * p; };
   const step = nice((maxV - minV) / 4), top = Math.ceil(maxV / step) * step, bot = Math.floor(minV / step) * step;
   const x = i => L + (n === 1 ? 0 : i / (n - 1)) * (W - L - Rr);
@@ -596,18 +615,21 @@ function drawChart(R, tgt){
   for (let v = bot; v <= top + 1e-6; v += step) g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${v >= 10000 ? (v / 10000) + "万" : fmt(v)}</text>`;
   const ticks = W < 500 ? 4 : 6;
   for (let j = 0; j <= ticks; j++) { const i = Math.round((n - 1) * j / ticks); g += `<text x="${x(i)}" y="${H - 10}" text-anchor="${j === 0 ? "start" : j === ticks ? "end" : "middle"}" font-size="11" fill="var(--sub)">${md(rows[i].day)}</text>`; }
-  const pts = rows.map((r, i) => `${x(i).toFixed(1)},${y(r.cum).toFixed(1)}`).join(" ");
+  const pts = fc.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const plan = showPlan ? `<polyline points="${rows.map((r, i) => `${x(i).toFixed(1)},${y(r.cum).toFixed(1)}`).join(" ")}" fill="none" stroke="var(--off)" stroke-width="1.5" stroke-dasharray="4 3"/>` : "";
+  const bl = showPlan ? `<line x1="${x(R.base)}" x2="${x(R.base)}" y1="${T}" y2="${H - B}" stroke="var(--good)" stroke-dasharray="2 3" opacity=".7"/>` : "";
+  $("lg-plan").hidden = !showPlan;
   const area = `${L},${y(Math.max(bot, 0))} ${pts} ${x(n - 1)},${y(Math.max(bot, 0))}`;
   let tg = "";
   if (tgt > 0) tg = `<line x1="${L}" x2="${W - Rr}" y1="${y(tgt)}" y2="${y(tgt)}" stroke="var(--chart-target)" stroke-dasharray="6 4" stroke-width="1.5"/>`;
-  const hit = rows.findIndex(r => r.cum >= tgt);
+  const hit = fc.findIndex(v => v >= tgt);
   let hp = "";
-  if (tgt > 0 && hit >= 0) hp = `<circle cx="${x(hit)}" cy="${y(rows[hit].cum)}" r="4.5" fill="var(--chart-target)"/>`;
+  if (tgt > 0 && hit >= 0) hp = `<circle cx="${x(hit)}" cy="${y(fc[hit])}" r="4.5" fill="var(--chart-target)"/>`;
   let lp = "";
   LP.forEach(e => {
     lp += `<circle cx="${x(e.idx)}" cy="${y(e.have)}" r="3.8" fill="var(--good)"><title>${md(e.n)} 実際 ${fmt(e.have)}</title></circle>`;
   });
-  $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="所持氷晶の推移">${g}<polygon points="${area}" fill="var(--accent)" opacity=".12"/>${tg}<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>${hp}${lp}</svg>`;
+  $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="所持氷晶の推移">${g}<polygon points="${area}" fill="var(--accent)" opacity=".12"/>${tg}${plan}${bl}<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>${hp}${lp}</svg>`;
 }
 
 // ---- events ----
@@ -687,14 +709,13 @@ let calMonth = null, calSel = null;
 const cf = v => { const a = Math.abs(v); return a >= 100000 ? (Math.round(a / 1000) / 10) + "万" : fmt(a); };
 function calData(R){
   // 日ごとの収入・支出・残高（記録した「使った氷晶」も支出に入れる）
-  const out = new Map(); let usedCum = 0;
-  R.rows.forEach(r => {
+  const out = new Map();
+  R.rows.forEach((r, i) => {
     const iso = toISO(r.day), e = LOG[iso], used = e ? (+e.used || 0) : 0;
-    usedCum += used;
     const othNeg = r.oth < 0 ? r.oth : 0;
     const expense = -r.tNeg - othNeg + used, income = r.gain - r.tNeg - othNeg;
     const real = e && e.have !== "" && e.have != null ? +e.have : null;
-    out.set(r.day, {r, used, income, expense, bal: real != null ? real : r.cum - usedCum, real, e});
+    out.set(r.day, {r, used, income, expense, bal: R.fc[i], real, e});
   });
   return out;
 }
