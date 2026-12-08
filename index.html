@@ -129,6 +129,8 @@ details .in{padding-bottom:14px}
 .cal .cd.out{opacity:.4;cursor:default}
 .cal .cd.today{border:2px solid var(--accent)}
 .cal .cd.sel{background:var(--accent-soft)}
+.cal .cd.act{box-shadow:inset 0 3px 0 var(--good)}
+.cal .cd.act .dn::after{content:"実";font-size:10px;font-weight:700;color:#fff;background:var(--good);border-radius:3px;padding:0 2px;margin-left:2px;vertical-align:1px}
 .cal .dn{font-size:11px;font-weight:700;text-align:left}
 .cal .ci{font-size:10.5px;color:var(--accent);white-space:nowrap}
 .cal .co{font-size:10.5px;color:var(--warn);white-space:nowrap}
@@ -184,7 +186,7 @@ footer{color:var(--sub);font-size:11px;text-align:center;margin-top:20px}
     <div class="cal" id="cal-grid"></div>
     <div class="cal-sum" id="cal-sum"></div>
     <div class="cal-detail" id="cal-detail"></div>
-    <p class="note"><span style="color:var(--accent)">＋青＝収入</span>（その日にもらう氷晶）、<span style="color:var(--warn)">−赤＝支出</span>（気力に使った氷晶＋記録した「使った氷晶」）、下の数字＝その日の終わりの残高です。<span style="color:var(--good);font-weight:700">緑の残高</span>は記録した実際の所持数、それ以外は予定の残高で、最新の記録より後の日はその日の実際の所持から計算し直した数です。日付を押すと内訳が出ます。</p>
+    <p class="note"><span style="color:var(--accent)">＋青＝収入</span>（その日にもらう氷晶）、<span style="color:var(--warn)">−赤＝支出</span>（気力に使った氷晶＋記録した「使った氷晶」）、下の数字＝その日の終わりの残高です。<span style="color:var(--good);font-weight:700">「実」の付いた日</span>は日記に所持氷晶を記録した日で、前日の残高から実際に増減した数を出しています（支出は記録した気力と使った氷晶、収入は差から逆算）。ほかの日は予定の増減で、残高は直前の記録の所持から計算し直した数です。日付を押すと内訳が出ます。</p>
   </section>
 
   <section class="card" id="log-card">
@@ -526,15 +528,12 @@ function syncCharge(){
 // 記録した最新の所持氷晶（その日の終わり）を起点に、翌日以降は予定の増減をそのまま積み上げる。
 // 増減（パス・チャージ・タスク等）は所持数に左右されないので、差をずらすだけで計算し直しと同じになる
 function forecast(R){
-  const n = R.rows.length, fc = new Array(n); let base = null, usedCum = 0;
-  for (let i = 0; i < n; i++) { const e = LOG[toISO(R.rows[i].day)]; if (e && e.have !== "" && e.have != null) base = i; }
-  let off = 0, usedAtBase = 0;
+  const n = R.rows.length, fc = new Array(n); let base = null, usedCum = 0, off = 0, usedAt = 0;
   R.rows.forEach((r, i) => {
     const e = LOG[toISO(r.day)]; usedCum += e ? (+e.used || 0) : 0;
     const real = e && e.have !== "" && e.have != null ? +e.have : null;
-    if (base == null || i < base) fc[i] = real != null ? real : r.cum - usedCum;
-    else if (i === base) { fc[i] = real; off = real - r.cum; usedAtBase = usedCum; }
-    else fc[i] = r.cum + off - (usedCum - usedAtBase);
+    if (real != null) { fc[i] = real; off = real - r.cum; usedAt = usedCum; base = i; }
+    else fc[i] = r.cum + off - (usedCum - usedAt);
   });
   R.fc = fc; R.base = base; R.fcFinal = fc[n - 1];
   return R;
@@ -715,6 +714,14 @@ function calData(R){
     const othNeg = r.oth < 0 ? r.oth : 0;
     const expense = -r.tNeg - othNeg + used, income = r.gain - r.tNeg - othNeg;
     const real = e && e.have !== "" && e.have != null ? +e.have : null;
+    if (real != null) {
+      // 実際の増減＝前日の残高からの差。支出（気力の実数＋使った氷晶）は記録どおり、収入は差から逆算
+      const prev = i > 0 ? R.fc[i - 1] : (+S.init || 0), net = real - prev;
+      let inc = net + expense, exp = expense;
+      if (inc < 0) { exp -= inc; inc = 0; }
+      out.set(r.day, {r, used, income: inc, expense: exp, planIncome: income, planExpense: expense, net, bal: real, real, e});
+      return;
+    }
     out.set(r.day, {r, used, income, expense, bal: R.fc[i], real, e});
   });
   return out;
@@ -737,7 +744,7 @@ function renderCal(R){
   let inc = 0, exp = 0, lastBal = null, lastReal = false;
   for (let d = 1; d <= dim; d++) {
     const n = first + d - 1, c = D.get(n);
-    const cls = "cd" + (c ? "" : " out") + (n === today ? " today" : "") + (c && n === calSel ? " sel" : "");
+    const cls = "cd" + (c ? "" : " out") + (c && c.real != null ? " act" : "") + (n === today ? " today" : "") + (c && n === calSel ? " sel" : "");
     let s = `<div class="dn">${d}</div>`;
     if (c) {
       inc += c.income; exp += c.expense; lastBal = c.bal; lastReal = c.real != null;
@@ -755,11 +762,19 @@ function renderCal(R){
   const r = c.r, [, mm, dd, w] = ymd(r.day), tPos = r.tCr - r.tNeg;
   const row = (k, v, cls) => v ? `<tr><td>${k}</td><td${cls ? ` style="color:var(--${cls})"` : ""}>${sign(v)}</td></tr>` : "";
   let t = `<b>${mm}/${dd}（${WD[w]}）の内訳</b><table>`;
+  if (c.real != null) {
+    t += `<tr><td colspan="2" style="color:var(--good);font-weight:700">記録した実際の数字</td></tr>`;
+    t += `<tr><td>実際の収入</td><td style="color:var(--accent)">${sign(c.income)}</td></tr><tr><td>実際の支出</td><td style="color:var(--warn)">${sign(-c.expense)}</td></tr>`;
+    t += `<tr><td><b>実際の増減</b>（前日の残高から）</td><td><b>${sign(c.net)}</b></td></tr>`;
+    const dv = c.income - c.planIncome;
+    if (dv) t += `<tr><td>予定の収入との差</td><td>${sign(dv)}</td></tr>`;
+    t += `<tr><td colspan="2" style="color:var(--sub);padding-top:6px">予定の内訳</td></tr>`;
+  }
   t += row("パス" + (r.bought.length ? "（購入：" + esc(r.bought.join("・")) + "）" : ""), r.pCr, "accent");
   t += row("チャージ", r.cCr, "accent") + row("連続課金ボーナス", r.sb, "accent") + row("日々のタスク", tPos, "accent");
   t += row("その他（手入力）", r.oth, r.oth < 0 ? "warn" : "accent") + row("予定外の課金（記録）", r.kk, "accent");
   t += row("気力", r.tNeg, "warn") + row("使った氷晶（記録）", -c.used, "warn");
-  t += `<tr><td><b>収支</b></td><td><b>${sign(c.income - c.expense)}</b></td></tr>`;
+  t += `<tr><td><b>${c.real != null ? "予定の収支" : "収支"}</b></td><td><b>${sign(c.real != null ? c.planIncome - c.planExpense : c.income - c.expense)}</b></td></tr>`;
   t += `<tr><td>${c.real != null ? "残高（記録した実際の所持）" : "残高（予定）"}</td><td><b>${fmt(c.bal)}</b></td></tr>`;
   if (r.spend) t += `<tr><td>この日の課金</td><td>${fmt(r.spend)}円${r.cUse ? `（ほかにクーポン${fmt(r.cUse)}枚）` : ""}</td></tr>`;
   if (c.e && c.e.memo) t += `<tr><td colspan="2">📝 ${esc(c.e.memo)}</td></tr>`;
